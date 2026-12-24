@@ -44,6 +44,8 @@ export default function App() {
   const musicRef = useRef<AmbientMusicHandle>(null);
   const landingVideoRef = useRef<HTMLVideoElement>(null);
   const stopVideoScroll = useRef<(() => void) | null>(null);
+  const landingVideoRevealed = useRef(false);
+  const [landingVideoBlocked, setLandingVideoBlocked] = useState(false);
   const [invitationOpened, setInvitationOpened] = useState(false);
   const [transitioning, setTransitioning] = useState<boolean>(false);
   const [transitionTargetLabel, setTransitionTargetLabel] = useState<string>('');
@@ -83,6 +85,36 @@ export default function App() {
     frame = window.requestAnimationFrame(advance);
   };
 
+  // If the couple video cannot play, move on to the invitation instead of leaving guests on a still frame.
+  useEffect(() => {
+    if (!invitationOpened || !landingVideoBlocked) return;
+    const timer = window.setTimeout(scrollAfterVideo, 1200);
+    return () => window.clearTimeout(timer);
+  }, [invitationOpened, landingVideoBlocked]);
+
+  // Phones that block autoplay (e.g. iPhone Low Power Mode) only allow a video that was
+  // first played during a tap, so play it on the envelope tap and hold it at the start.
+  const unlockLandingVideo = () => {
+    const video = landingVideoRef.current;
+    if (!video) return;
+    video.muted = true;
+    video.play().then(() => {
+      if (landingVideoRevealed.current) return;
+      video.pause();
+      video.currentTime = 0;
+    }).catch(() => {});
+  };
+
+  const playLandingVideo = () => {
+    const video = landingVideoRef.current;
+    if (!video) return;
+    landingVideoRevealed.current = true;
+    video.currentTime = 0;
+    video.play().catch(() => {
+      if (video.paused) setLandingVideoBlocked(true);
+    });
+  };
+
   const handleNavigateToSection = (targetId: string, label: string) => {
     setNavMenuOpen(false);
     setTransitionTargetLabel(label);
@@ -116,14 +148,11 @@ export default function App() {
     <>
       {!invitationOpened && (
         <VideoInvitationOpening
-          onStart={() => musicRef.current?.prepare()}
-          onReveal={() => {
-            const video = landingVideoRef.current;
-            if (video) {
-              video.currentTime = 0;
-              video.play().catch(() => {});
-            }
+          onStart={() => {
+            musicRef.current?.prepare();
+            unlockLandingVideo();
           }}
+          onReveal={playLandingVideo}
           onComplete={() => {
             setInvitationOpened(true);
             musicRef.current?.start();
@@ -139,6 +168,7 @@ export default function App() {
           src="/assets/landing-opening.mp4"
           ref={landingVideoRef}
           onEnded={scrollAfterVideo}
+          onError={() => setLandingVideoBlocked(true)}
           muted
           playsInline
           preload="auto"
